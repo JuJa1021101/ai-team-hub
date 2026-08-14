@@ -31,4 +31,14 @@ Use an Architecture Decision Record when a choice affects public contracts, data
 - Check Markdown formatting, local links, and code fences before submission.
 - Explain how the change fits the current roadmap phase.
 
+## Commit checks
+
+Install dependencies with `pnpm install` to activate the versioned Husky hooks.
+
+- `pre-commit` runs TypeScript type checking and the complete test suite.
+- `commit-msg` requires a Conventional Commit message such as `feat(dsh-plugin): add run projection`.
+- Use a focused type such as `feat`, `fix`, `test`, `docs`, `refactor`, `build`, `ci`, or `chore`, with an optional package scope.
+
+Do not bypass the hooks with `--no-verify`. Run `pnpm verify:commit` directly when diagnosing a local hook failure.
+
 By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security-sensitive reports must follow [SECURITY.md](SECURITY.md).
