@@ -3,6 +3,7 @@ import {
   AgentCoreGateway,
   type AgentCoreCreateRunRequest,
   type AgentCoreEvent,
+  type AgentCoreInteraction,
   type AgentCoreTransport,
 } from '../src/index.ts'
 
@@ -37,6 +38,19 @@ function event(type: string, seq: number): AgentCoreEvent {
     type,
     occurredAt: '2026-08-14T10:00:00.000Z',
     payload: {},
+  }
+}
+
+function interaction(): AgentCoreInteraction {
+  return {
+    id: 'int-1', runId: 'acr-1', kind: 'tool-approval', status: 'pending',
+    title: 'Run tests', prompt: 'Allow sandboxed test execution?', risk: 'Repository scripts execute code.',
+    target: { operation: 'command.execute', resource: 'pnpm test' },
+    options: [
+      { id: 'allow-once', label: 'Allow once', decision: 'approve' },
+      { id: 'reject', label: 'Reject', decision: 'reject' },
+    ],
+    expiresAt: '2099-08-14T10:00:00.000Z',
   }
 }
 
@@ -79,6 +93,12 @@ function transport(events: AgentCoreEvent[]): AgentCoreTransport {
       sizeBytes: 128,
       scanStatus: 'clean',
     }]),
+    listInteractions: vi.fn(async () => [interaction()]),
+    resolveInteraction: vi.fn(async (_runId, _interactionId, resolution) => ({
+      ...interaction(), status: 'resolved', resolution,
+    }) as AgentCoreInteraction),
+    createArtifactDownloadToken: vi.fn(),
+    downloadArtifact: vi.fn(),
   }
 }
 
@@ -231,5 +251,57 @@ describe('AgentCoreGateway', () => {
       'Interaction required but no approval bridge is configured',
       expect.objectContaining({ idempotencyKey: 'idem-1:cancel' }),
     )
+  })
+
+  it('bridges an interaction using the exact server-owned option and keeps observing', async () => {
+    const required = event('interaction.required', 1)
+    required.payload = interaction()
+    const remote = transport([required, event('run.completed', 2)])
+    const handler = vi.fn(async () => ({ optionId: 'reject' }))
+    const handle = await new AgentCoreGateway(remote).start(request, {
+      idempotencyKey: 'idem-1', mode: 'foreground', interactionHandler: handler,
+    })
+
+    await expect(handle.result).resolves.toMatchObject({ status: 'completed' })
+    expect(handler).toHaveBeenCalledWith(interaction(), expect.objectContaining({ runId: 'acr-1' }))
+    expect(remote.resolveInteraction).toHaveBeenCalledWith(
+      'acr-1', 'int-1', { optionId: 'reject' },
+      expect.objectContaining({ idempotencyKey: 'idem-1:interaction:int-1' }),
+    )
+    expect(remote.cancel).not.toHaveBeenCalled()
+  })
+
+  it('cancels when an interaction handler fails or chooses a non-server option', async () => {
+    for (const handler of [
+      vi.fn(async () => { throw new Error('no UI provider') }),
+      vi.fn(async () => ({ optionId: 'invented-approval' })),
+    ]) {
+      const required = event('interaction.required', 1)
+      required.payload = interaction()
+      const remote = transport([required])
+      const handle = await new AgentCoreGateway(remote).start(request, {
+        idempotencyKey: 'idem-1', mode: 'foreground', interactionHandler: handler,
+      })
+      await expect(handle.result).resolves.toMatchObject({ status: 'cancelled' })
+      expect(remote.cancel).toHaveBeenCalledWith(
+        'acr-1', 'Interaction bridge failed closed',
+        expect.objectContaining({ idempotencyKey: 'idem-1:cancel' }),
+      )
+      expect(remote.resolveInteraction).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects expired interactions before invoking the handler', async () => {
+    const required = event('interaction.required', 1)
+    required.payload = interaction()
+    required.payload.expiresAt = '2020-01-01T00:00:00.000Z'
+    const remote = transport([required])
+    const handler = vi.fn(async () => ({ optionId: 'reject' }))
+    const handle = await new AgentCoreGateway(remote).start(request, {
+      idempotencyKey: 'idem-1', mode: 'foreground', interactionHandler: handler,
+    })
+    await expect(handle.result).resolves.toMatchObject({ status: 'cancelled' })
+    expect(handler).not.toHaveBeenCalled()
+    expect(remote.cancel).toHaveBeenCalledOnce()
   })
 })

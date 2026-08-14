@@ -1,19 +1,30 @@
+import { createHash } from 'node:crypto'
 import { createParser, type EventSourceMessage } from 'eventsource-parser'
 import {
+  AgentCoreArtifactDownloadTokenSchema,
   AgentCoreCreateRunRequestSchema,
+  AgentCoreInteractionResolutionSchema,
   TERMINAL_EVENT_TYPES,
+  parseArtifactDownloadToken,
   parseArtifacts,
   parseEvent,
+  parseInteraction,
+  parseInteractions,
   parseRunSnapshot,
   type AgentCoreArtifact,
+  type AgentCoreArtifactDownloadToken,
   type AgentCoreCreateRunRequest,
   type AgentCoreEvent,
+  type AgentCoreInteraction,
+  type AgentCoreInteractionResolution,
   type AgentCoreRunSnapshot,
+  type AgentCoreVerifiedArtifact,
 } from './contracts.ts'
 import { AgentCoreHttpError, AgentCoreProtocolError, AgentCoreTransportError } from './errors.ts'
 
 const MAX_ERROR_BODY_BYTES = 16_384
 const DEFAULT_MAX_SSE_BUFFER_CHARS = 1_048_576
+const DEFAULT_MAX_ARTIFACT_BYTES = 50 * 1_024 * 1_024
 
 export interface AgentCoreRequestOptions {
   readonly idempotencyKey?: string
@@ -32,6 +43,12 @@ export interface AgentCoreClientOptions {
   readonly maxRequestAttempts?: number
   readonly requestRetryDelayMs?: number
   readonly maxSseBufferChars?: number
+  readonly maxArtifactBytes?: number
+}
+
+export interface AgentCoreArtifactDownloadOptions {
+  readonly signal?: AbortSignal
+  readonly maxBytes?: number
 }
 
 /** HTTP/SSE operations consumed by the gateway and replaceable in tests. */
@@ -41,6 +58,23 @@ export interface AgentCoreTransport {
   events(runId: string, after?: string, signal?: AbortSignal): AsyncIterable<AgentCoreEvent>
   cancel(runId: string, reason?: string, options?: AgentCoreRequestOptions): Promise<AgentCoreRunSnapshot>
   artifacts(runId: string, options?: AgentCoreRequestOptions): Promise<AgentCoreArtifact[]>
+  listInteractions(runId: string, options?: AgentCoreRequestOptions): Promise<AgentCoreInteraction[]>
+  resolveInteraction(
+    runId: string,
+    interactionId: string,
+    resolution: AgentCoreInteractionResolution,
+    options: AgentCoreRequestOptions,
+  ): Promise<AgentCoreInteraction>
+  createArtifactDownloadToken(
+    runId: string,
+    artifactId: string,
+    options?: AgentCoreRequestOptions,
+  ): Promise<AgentCoreArtifactDownloadToken>
+  downloadArtifact(
+    token: AgentCoreArtifactDownloadToken,
+    artifact: AgentCoreArtifact,
+    options?: AgentCoreArtifactDownloadOptions,
+  ): Promise<AgentCoreVerifiedArtifact>
 }
 
 function endpointUrl(raw: string, allowInsecureHttp: boolean): URL {
@@ -76,6 +110,17 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504
 }
 
+function positiveByteLimit(label: string, value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1) throw new TypeError(`${label} must be a positive safe integer`)
+  return value
+}
+
+function safeArtifactPath(path: string): boolean {
+  if (path.includes('\0') || path.includes('\\') || path.startsWith('/') || /^[A-Za-z]:/.test(path)) return false
+  const segments = path.split('/')
+  return segments.every(segment => segment !== '' && segment !== '.' && segment !== '..')
+}
+
 async function wait(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms === 0) return
   await new Promise<void>((resolve, reject) => {
@@ -103,6 +148,7 @@ export class AgentCoreClient implements AgentCoreTransport {
   private readonly maxRequestAttempts: number
   private readonly requestRetryDelayMs: number
   private readonly maxSseBufferChars: number
+  private readonly maxArtifactBytes: number
 
   constructor(private readonly options: AgentCoreClientOptions) {
     this.baseUrl = endpointUrl(options.baseUrl, options.allowInsecureHttp ?? false)
@@ -112,6 +158,7 @@ export class AgentCoreClient implements AgentCoreTransport {
     this.maxRequestAttempts = options.maxRequestAttempts ?? 3
     this.requestRetryDelayMs = options.requestRetryDelayMs ?? 250
     this.maxSseBufferChars = options.maxSseBufferChars ?? DEFAULT_MAX_SSE_BUFFER_CHARS
+    this.maxArtifactBytes = positiveByteLimit('maxArtifactBytes', options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES)
     if (!Number.isSafeInteger(this.maxReconnectAttempts) || this.maxReconnectAttempts < 0) {
       throw new TypeError('maxReconnectAttempts must be a non-negative safe integer')
     }
@@ -148,6 +195,106 @@ export class AgentCoreClient implements AgentCoreTransport {
 
   async artifacts(runId: string, options: AgentCoreRequestOptions = {}): Promise<AgentCoreArtifact[]> {
     return parseArtifacts(await this.requestJson(`${this.runPath(runId)}/artifacts`, { method: 'GET' }, options))
+  }
+
+  async listInteractions(runId: string, options: AgentCoreRequestOptions = {}): Promise<AgentCoreInteraction[]> {
+    return parseInteractions(await this.requestJson(`${this.runPath(runId)}/interactions`, { method: 'GET' }, options))
+  }
+
+  async resolveInteraction(
+    runId: string,
+    interactionId: string,
+    resolution: AgentCoreInteractionResolution,
+    options: AgentCoreRequestOptions,
+  ): Promise<AgentCoreInteraction> {
+    if (options.idempotencyKey === undefined) throw new TypeError('AgentCore interaction resolution requires an idempotency key')
+    const body = AgentCoreInteractionResolutionSchema.parse(resolution)
+    const path = `${this.runPath(runId)}/interactions/${encodeURIComponent(requireHeaderValue('interactionId', interactionId))}/resolve`
+    return parseInteraction(await this.requestJson(path, { method: 'POST', body: JSON.stringify(body) }, options))
+  }
+
+  async createArtifactDownloadToken(
+    runId: string,
+    artifactId: string,
+    options: AgentCoreRequestOptions = {},
+  ): Promise<AgentCoreArtifactDownloadToken> {
+    const id = encodeURIComponent(requireHeaderValue('artifactId', artifactId))
+    return parseArtifactDownloadToken(await this.requestJson(
+      `${this.runPath(runId)}/artifacts/${id}/download-token`,
+      { method: 'POST', body: JSON.stringify({}) },
+      options,
+    ))
+  }
+
+  async downloadArtifact(
+    rawToken: AgentCoreArtifactDownloadToken,
+    rawArtifact: AgentCoreArtifact,
+    options: AgentCoreArtifactDownloadOptions = {},
+  ): Promise<AgentCoreVerifiedArtifact> {
+    const token = AgentCoreArtifactDownloadTokenSchema.parse(rawToken)
+    const artifact = parseArtifacts([rawArtifact])[0] as AgentCoreArtifact
+    if (artifact.scanStatus !== 'clean') throw new AgentCoreProtocolError('Artifact must be scan-clean before download')
+    if (!safeArtifactPath(artifact.path)) throw new AgentCoreProtocolError('Artifact path must be a safe relative path')
+    if (token.artifactId !== artifact.id || token.sha256.toLowerCase() !== artifact.sha256.toLowerCase()
+      || token.sizeBytes !== artifact.sizeBytes) {
+      throw new AgentCoreProtocolError('Artifact download token does not match the selected artifact')
+    }
+    if (Date.parse(token.expiresAt) <= Date.now()) throw new AgentCoreProtocolError('Artifact download token has expired')
+    const limit = positiveByteLimit('maxBytes', options.maxBytes ?? this.maxArtifactBytes)
+    if (artifact.sizeBytes > limit) throw new AgentCoreProtocolError(`Artifact exceeds the ${limit}-byte size limit`)
+
+    const url = new URL(token.downloadUrl)
+    const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]'
+    if (url.username !== '' || url.password !== ''
+      || (url.protocol !== 'https:' && !(this.options.allowInsecureHttp === true && url.protocol === 'http:' && loopback))) {
+      throw new AgentCoreProtocolError('Artifact download URL must be credential-free HTTPS')
+    }
+    const response = await this.fetchImpl(url.toString(), {
+      method: 'GET',
+      headers: { accept: 'application/octet-stream' },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+    if (!response.ok) await this.throwHttpError(response)
+    const declaredLength = response.headers.get('content-length')
+    if (declaredLength !== null) {
+      const parsedLength = Number(declaredLength)
+      if (!Number.isSafeInteger(parsedLength) || parsedLength > limit) {
+        await response.body?.cancel()
+        throw new AgentCoreProtocolError(`Artifact exceeds the ${limit}-byte size limit`)
+      }
+    }
+    if (response.body === null) throw new AgentCoreProtocolError('Artifact download returned an empty body')
+
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    const hash = createHash('sha256')
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > limit) {
+          await reader.cancel()
+          throw new AgentCoreProtocolError(`Artifact exceeds the ${limit}-byte size limit`)
+        }
+        hash.update(value)
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    if (total !== artifact.sizeBytes) throw new AgentCoreProtocolError('Artifact size mismatch')
+    if (hash.digest('hex').toLowerCase() !== artifact.sha256.toLowerCase()) {
+      throw new AgentCoreProtocolError('Artifact SHA-256 mismatch')
+    }
+    const bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return { artifact, bytes }
   }
 
   async *events(runId: string, after?: string, signal?: AbortSignal): AsyncIterable<AgentCoreEvent> {

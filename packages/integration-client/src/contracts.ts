@@ -127,6 +127,61 @@ export const AgentCoreArtifactSchema = z.object({
 }).strict()
 export type AgentCoreArtifact = z.infer<typeof AgentCoreArtifactSchema>
 
+/** Human decision requested by a governed AgentCore run. */
+export const AgentCoreInteractionSchema = z.object({
+  id: identifier,
+  runId: identifier,
+  kind: z.enum(['question', 'plan-review', 'team-start', 'tool-approval']),
+  status: z.enum(['pending', 'resolved', 'expired']),
+  title: nonEmptyString.max(256),
+  prompt: nonEmptyString.max(8_192),
+  detail: z.string().max(100_000).optional(),
+  risk: z.string().max(8_192).optional(),
+  target: z.object({
+    operation: nonEmptyString.max(256),
+    resource: z.string().max(2_048).optional(),
+  }).strict().optional(),
+  options: z.array(z.object({
+    id: identifier,
+    label: nonEmptyString.max(256),
+    decision: z.enum(['approve', 'reject', 'answer']),
+    requiresText: z.boolean().optional(),
+  }).strict()).min(1).max(32),
+  expiresAt: timestamp.optional(),
+}).strict().superRefine((value, context) => {
+  const ids = new Set<string>()
+  for (const [index, option] of value.options.entries()) {
+    if (ids.has(option.id)) {
+      context.addIssue({ code: 'custom', path: ['options', index, 'id'], message: 'option ids must be unique' })
+    }
+    ids.add(option.id)
+  }
+})
+export type AgentCoreInteraction = z.infer<typeof AgentCoreInteractionSchema>
+
+/** Exact server-owned option selected to settle an interaction. */
+export const AgentCoreInteractionResolutionSchema = z.object({
+  optionId: identifier,
+  answer: z.string().max(4_000).optional(),
+}).strict()
+export type AgentCoreInteractionResolution = z.infer<typeof AgentCoreInteractionResolutionSchema>
+
+/** Short-lived signed download capability for one immutable artifact. */
+export const AgentCoreArtifactDownloadTokenSchema = z.object({
+  artifactId: identifier,
+  downloadUrl: z.string().url().max(8_192),
+  expiresAt: timestamp,
+  sha256,
+  sizeBytes: z.number().int().nonnegative(),
+}).strict()
+export type AgentCoreArtifactDownloadToken = z.infer<typeof AgentCoreArtifactDownloadTokenSchema>
+
+/** In-memory artifact whose wire bytes have passed all integrity checks. */
+export interface AgentCoreVerifiedArtifact {
+  readonly artifact: AgentCoreArtifact
+  readonly bytes: Uint8Array
+}
+
 /** Durable Integration API event. Unknown names remain parseable for forward compatibility. */
 export const AgentCoreEventSchema = z.object({
   schemaVersion: z.literal(1),
@@ -174,4 +229,19 @@ export function parseEvent(value: unknown): AgentCoreEvent {
 /** Validate an artifact list received across the HTTP boundary. */
 export function parseArtifacts(value: unknown): AgentCoreArtifact[] {
   return parseWire(z.array(AgentCoreArtifactSchema).max(10_000), value, 'artifact list')
+}
+
+/** Validate one interaction received across the HTTP or event boundary. */
+export function parseInteraction(value: unknown): AgentCoreInteraction {
+  return parseWire(AgentCoreInteractionSchema, value, 'interaction')
+}
+
+/** Validate an interaction list received across the HTTP boundary. */
+export function parseInteractions(value: unknown): AgentCoreInteraction[] {
+  return parseWire(z.array(AgentCoreInteractionSchema).max(1_000), value, 'interaction list')
+}
+
+/** Validate a short-lived artifact download capability. */
+export function parseArtifactDownloadToken(value: unknown): AgentCoreArtifactDownloadToken {
+  return parseWire(AgentCoreArtifactDownloadTokenSchema, value, 'artifact download token')
 }

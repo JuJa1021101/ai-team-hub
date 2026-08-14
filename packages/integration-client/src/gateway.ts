@@ -1,6 +1,11 @@
 import {
+  AgentCoreInteractionResolutionSchema,
+  parseInteraction,
   type AgentCoreArtifact,
+  type AgentCoreEvent,
   type AgentCoreCreateRunRequest,
+  type AgentCoreInteraction,
+  type AgentCoreInteractionResolution,
   type AgentCoreRunResult,
   type AgentCoreRunSnapshot,
   type AgentCoreTerminalStatus,
@@ -10,9 +15,22 @@ import type { AgentCoreRequestOptions, AgentCoreTransport } from './client.ts'
 
 export type AgentCoreRunMode = 'foreground' | 'durable'
 
+export interface AgentCoreInteractionContext {
+  readonly runId: string
+  readonly event: AgentCoreEvent
+  readonly signal: AbortSignal
+}
+
+/** Human or enterprise-policy callback. It can only select an option supplied by AgentCore. */
+export type AgentCoreInteractionHandler = (
+  interaction: AgentCoreInteraction,
+  context: AgentCoreInteractionContext,
+) => Promise<AgentCoreInteractionResolution>
+
 export interface AgentCoreStartOptions extends AgentCoreRequestOptions {
   readonly idempotencyKey: string
   readonly mode: AgentCoreRunMode
+  readonly interactionHandler?: AgentCoreInteractionHandler
 }
 
 export interface AgentCoreRunHandle {
@@ -114,8 +132,17 @@ class RemoteRunHandle implements AgentCoreRunHandle {
     try {
       for await (const event of this.transport.events(this.id, undefined, this.controller.signal)) {
         if (event.type === 'interaction.required') {
-          await this.cancel('Interaction required but no approval bridge is configured')
-          return
+          if (this.options.interactionHandler === undefined) {
+            await this.cancel('Interaction required but no approval bridge is configured')
+            return
+          }
+          try {
+            await this.handleInteraction(event)
+          } catch {
+            await this.cancel('Interaction bridge failed closed')
+            return
+          }
+          continue
         }
         if (!TERMINAL_EVENT_TYPES.has(event.type)) continue
         const snapshot = await this.transport.getRun(this.id)
@@ -125,6 +152,33 @@ class RemoteRunHandle implements AgentCoreRunHandle {
     } catch (error) {
       if (this.controller.signal.aborted && this.options.mode === 'durable') return
       this.reject(error)
+    }
+  }
+
+  private async handleInteraction(event: AgentCoreEvent): Promise<void> {
+    const interaction = parseInteraction(event.payload)
+    if (interaction.runId !== this.id || interaction.status !== 'pending') {
+      throw new TypeError('Interaction is not pending for the active run')
+    }
+    if (interaction.expiresAt !== undefined && Date.parse(interaction.expiresAt) <= Date.now()) {
+      throw new TypeError('Interaction has expired')
+    }
+    const resolution = AgentCoreInteractionResolutionSchema.parse(await this.options.interactionHandler?.(
+      interaction,
+      { runId: this.id, event, signal: this.controller.signal },
+    ))
+    const selected = interaction.options.find(option => option.id === resolution.optionId)
+    if (selected === undefined) throw new TypeError('Interaction handler selected an option not supplied by AgentCore')
+    if (selected.requiresText === true && (resolution.answer === undefined || resolution.answer.trim() === '')) {
+      throw new TypeError('Selected interaction option requires a text answer')
+    }
+    const resolved = await this.transport.resolveInteraction(this.id, interaction.id, resolution, {
+      idempotencyKey: `${this.options.idempotencyKey}:interaction:${interaction.id}`,
+      ...(this.options.correlationId === undefined ? {} : { correlationId: this.options.correlationId }),
+      signal: this.controller.signal,
+    })
+    if (resolved.id !== interaction.id || resolved.runId !== this.id || resolved.status !== 'resolved') {
+      throw new TypeError('AgentCore returned an inconsistent interaction resolution')
     }
   }
 
