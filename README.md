@@ -8,9 +8,9 @@ AI Team Hub is an enterprise AI team workspace that brings AgentCore's multi-age
 
 It turns a high-level objective into a governed delivery run: an AI lead forms a team, delegates work, coordinates parallel execution, requests human decisions at critical gates, and returns verified artifacts with a complete audit trail.
 
-> Project status: architecture and early development. The first release will focus on read-only repository analysis and multi-agent code review before enabling controlled code changes.
+> Project status: Phase 1 implementation. The versioned client, resumable SSE gateway, DSH subagent provider, and read-only tool family are implemented with TDD. The AgentCore server-side Integration Facade is the next delivery unit.
 
-> This repository currently contains design documents only. It does not vendor or modify DeepSeek Harness or AgentCore source code.
+> This repository does not vendor or modify DeepSeek Harness or AgentCore source code. Integration code is maintained as independently versioned packages.
 
 ## What We Are Building
 
@@ -124,32 +124,19 @@ flowchart LR
 
 DSH owns the primary user session and final approval. AgentCore owns the internal team plan and execution. The two systems communicate through a versioned integration contract instead of sharing runtime internals.
 
-## Planned Repository Structure
+## Repository Structure
 
 ```text
 packages/
-  agentcore-integration-client/  Typed HTTP/SSE client and contract
-  dsh-agentcore-gateway/         ctx.agentCore service and recovery
-  dsh-tool-agentcore/            Model-facing team and run tools
-  dsh-subagent-agentcore/        DSH SubagentProvider adapter
-  dsh-ui-agentcore/              Progress, approval, and artifact UI
-
-services/
-  agentcore-integration/         AgentCore integration facade and event projection
-
-contracts/
-  openapi/                       Stable Integration API
-  events/                        Event schemas and conformance vectors
-
-deploy/
-  compose/                       Local evaluation deployment
-  helm/                          Enterprise Kubernetes deployment
+  integration-client/            Runtime-validated HTTP/SSE client and run gateway
+  dsh-plugin/                    DSH provider and model-facing run tools
 
 docs/
   architecture.md
-  security.md
-  operations.md
-  compatibility.md
+  implementation.md
+  product-overview.md
+  roadmap.md
+  upstream-projects.md
 ```
 
 ## Delivery Roadmap
@@ -205,21 +192,40 @@ AI Team Hub is an independent integration project and is not an official DeepSee
 
 ## Current Status
 
-The architecture is defined and implementation is planned. The first engineering milestone is a contract-first, read-only repository review flow with:
+The DSH-side foundation for the contract-first, read-only repository review flow is implemented:
 
-- service-to-service authentication;
-- idempotent run creation;
-- resumable SSE events;
-- DSH SubagentProvider integration;
-- AgentCore team execution;
-- structured reports and audit correlation.
+- strict Integration API v1 request, snapshot, event, artifact, policy, and budget validation;
+- per-operation credential resolution and service bearer authentication;
+- idempotency and correlation headers;
+- bounded, resumable SSE parsing with replay de-duplication;
+- foreground cancellation and durable detach semantics;
+- DSH `SubagentProvider` integration;
+- `agentcore_team`, `agentcore_status`, `agentcore_result`, and `agentcore_cancel` tools;
+- TDD coverage gates for statements, branches, functions, and lines.
+
+The AgentCore server-side Facade, durable outbox, approval bridge, and production deployment manifests are not implemented yet. See [implementation status](docs/implementation.md) for the exact boundary.
 
 Production write access will not be enabled until approval, workspace isolation, artifact validation, cancellation, and restart-recovery paths are verified end to end.
+
+## Development
+
+Prerequisite: Node.js 22 or later and pnpm 10.
+
+```bash
+pnpm install
+pnpm test
+pnpm test:coverage
+pnpm typecheck
+pnpm build
+```
+
+The coverage gate requires 90% statements/functions/lines and 85% branches. Package configuration and DSH composition examples are documented in [`@ai-team-hub/dsh-plugin`](packages/dsh-plugin/README.md).
 
 ## Documentation
 
 - [Product overview](docs/product-overview.md): target users, product workflow, scope, and success criteria.
 - [Enterprise architecture](docs/architecture.md): integration contract, security, reliability, observability, and testing design.
+- [Implementation status](docs/implementation.md): delivered code, configuration, limitations, and next acceptance slice.
 - [Delivery roadmap](docs/roadmap.md): phased milestones and release gates.
 - [Upstream projects](docs/upstream-projects.md): responsibilities, licenses, and attribution.
 

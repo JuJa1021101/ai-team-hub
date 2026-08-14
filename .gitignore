@@ -14,6 +14,7 @@ build/
 coverage/
 .cache/
 .turbo/
+*.tsbuildinfo
 
 # Python
 __pycache__/

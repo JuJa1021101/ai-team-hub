@@ -65,4 +65,6 @@
 
 ## 当前里程碑
 
-当前处于 **Phase 0：设计与契约准备**。本仓库暂不包含实现代码。开始编码前应先确定 API、事件、身份、审批和工作区五项契约，并为 Phase 1 建立可自动执行的验收场景。
+当前已完成 **Phase 0 的 DSH 侧协议基线**，并进入 **Phase 1：只读代码审查**：Integration Client、SSE 恢复、Run Gateway、DSH Provider 和工具族已经落地并通过 TDD 门禁。
+
+下一交付单元是 AgentCore 服务端 Integration Facade、幂等 Run 映射和耐久事件 Outbox。完成前，本仓库提供的客户端与插件不能独立形成端到端运行链路，也不应被描述为生产就绪。
