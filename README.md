@@ -8,7 +8,7 @@ AI Team Hub is an enterprise AI team workspace that brings AgentCore's multi-age
 
 It turns a high-level objective into a governed delivery run: an AI lead forms a team, delegates work, coordinates parallel execution, requests human decisions at critical gates, and returns verified artifacts with a complete audit trail.
 
-> Project status: Phase 1 implementation. The versioned client, resumable SSE gateway, DSH subagent provider, and read-only tool family are implemented with TDD. The AgentCore server-side Integration Facade is the next delivery unit.
+> Project status: Phase 2 DSH-side implementation. Governed interaction handling, the DSH human-approval bridge, controlled isolated-write policy, and verified artifact downloads are implemented with TDD. The AgentCore server-side Integration Facade and end-to-end validation remain delivery dependencies.
 
 > This repository does not vendor or modify DeepSeek Harness or AgentCore source code. Integration code is maintained as independently versioned packages.
 
@@ -201,9 +201,13 @@ The DSH-side foundation for the contract-first, read-only repository review flow
 - foreground cancellation and durable detach semantics;
 - DSH `SubagentProvider` integration;
 - `agentcore_team`, `agentcore_status`, `agentcore_result`, and `agentcore_cancel` tools;
+- read-only `agentcore_interactions` inspection without a model-facing approval command;
+- DSH user-question and high-risk approval bridging with fail-closed cancellation;
+- foreground `controlled-write` runs pinned to an immutable Git base with Git Push denied;
+- scan, path, size, expiry, and SHA-256 verification for short-lived artifact downloads;
 - TDD coverage gates for statements, branches, functions, and lines.
 
-The AgentCore server-side Facade, durable outbox, approval bridge, and production deployment manifests are not implemented yet. See [implementation status](docs/implementation.md) for the exact boundary.
+The AgentCore server-side Facade, durable outbox, explicit local artifact write-back, session/UI projections, and production deployment manifests are not implemented yet. See [implementation status](docs/implementation.md) for the exact boundary.
 
 Production write access will not be enabled until approval, workspace isolation, artifact validation, cancellation, and restart-recovery paths are verified end to end.
 

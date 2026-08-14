@@ -213,6 +213,7 @@ describe('plugin registration', () => {
       'agentcore_status',
       'agentcore_result',
       'agentcore_cancel',
+      'agentcore_interactions',
     ])
   })
 

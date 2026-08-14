@@ -8,6 +8,8 @@ It provides:
 - authenticated HTTP operations with idempotency and correlation headers;
 - bounded SSE parsing, replay de-duplication, and `Last-Event-ID` recovery;
 - foreground and durable run lifecycle semantics through `AgentCoreGateway`.
+- governed interaction contracts with idempotent exact-option resolution;
+- short-lived artifact download capabilities with scan, path, size, expiry, and SHA-256 verification.
 
 The client requires an AgentCore server that implements the routes defined in `docs/architecture.md`. It does not call AgentCore's user-facing Conversation API directly.
 

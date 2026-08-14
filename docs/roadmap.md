@@ -65,6 +65,6 @@
 
 ## 当前里程碑
 
-当前已完成 **Phase 0 的 DSH 侧协议基线**，并进入 **Phase 1：只读代码审查**：Integration Client、SSE 恢复、Run Gateway、DSH Provider 和工具族已经落地并通过 TDD 门禁。
+当前已完成 **Phase 1 的 DSH 侧基础能力**，并进入 **Phase 2：受控修改与验证**：Interaction 契约、DSH 人工审批桥、前台受控写入策略、安全 Artifact 下载与只读 Interaction 查询已经落地并通过 TDD。AgentCore 服务端 Integration Facade、显式本地写回、Session Event/UI 投影和端到端验收仍待实现。
 
 下一交付单元是 AgentCore 服务端 Integration Facade、幂等 Run 映射和耐久事件 Outbox。完成前，本仓库提供的客户端与插件不能独立形成端到端运行链路，也不应被描述为生产就绪。

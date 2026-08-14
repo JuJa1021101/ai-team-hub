@@ -47,6 +47,7 @@ export interface AgentCoreGatewayLike {
   get(runId: string, signal?: AbortSignal): Promise<AgentCoreRunSnapshot>
   cancel(runId: string, reason?: string, signal?: AbortSignal): Promise<AgentCoreRunSnapshot>
   artifacts(runId: string, signal?: AbortSignal): Promise<AgentCoreArtifact[]>
+  interactions(runId: string, signal?: AbortSignal): Promise<AgentCoreInteraction[]>
 }
 
 function terminal(status: AgentCoreRunSnapshot['status']): status is AgentCoreTerminalStatus {
@@ -227,5 +228,9 @@ export class AgentCoreGateway implements AgentCoreGatewayLike {
 
   artifacts(runId: string, signal?: AbortSignal): Promise<AgentCoreArtifact[]> {
     return this.transport.artifacts(runId, signal === undefined ? {} : { signal })
+  }
+
+  interactions(runId: string, signal?: AbortSignal): Promise<AgentCoreInteraction[]> {
+    return this.transport.listInteractions(runId, signal === undefined ? {} : { signal })
   }
 }

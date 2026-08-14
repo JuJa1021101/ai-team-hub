@@ -2,10 +2,12 @@ import z from '@deepseek-ai/schemastery'
 import { AgentCoreClient, AgentCoreGateway } from '@ai-team-hub/integration-client'
 import { AgentCoreSubagentProvider } from './provider.ts'
 import { createAgentCoreTools } from './tools.ts'
+import { createAgentCoreInteractionBridge } from './interaction-bridge.ts'
 import type { DshContext } from './types.ts'
 
 export { AgentCoreSubagentProvider, readOnlyRequest } from './provider.ts'
 export { createAgentCoreTools } from './tools.ts'
+export { AgentCoreInteractionBridge, createAgentCoreInteractionBridge } from './interaction-bridge.ts'
 export type * from './types.ts'
 
 export const name = 'ai-team-hub-agentcore'
@@ -50,6 +52,7 @@ export function apply(ctx: DshContext, config: Config): void {
     allowInsecureHttp: config.allowInsecureHttp ?? false,
   })
   const gateway = new AgentCoreGateway(client)
+  const bridge = createAgentCoreInteractionBridge(ctx)
   ctx.subagents.registerProvider(new AgentCoreSubagentProvider(config.providerName, gateway))
-  for (const tool of createAgentCoreTools(gateway)) ctx.tools.register(tool)
+  for (const tool of createAgentCoreTools(gateway, bridge)) ctx.tools.register(tool)
 }

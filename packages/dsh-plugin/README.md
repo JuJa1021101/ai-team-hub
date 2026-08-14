@@ -8,6 +8,9 @@ Registered tools:
 - `agentcore_status`
 - `agentcore_result`
 - `agentcore_cancel`
+- `agentcore_interactions` (read-only; there is intentionally no model-facing approval tool)
+
+`agentcore_team` supports `access: read-only` and a foreground-only `access: controlled-write` mode. Controlled writes require DSH user-question and approval services, an immutable Git workspace, sandboxed commands, and always send `gitPush: deny`.
 
 The package also registers a remote provider named `agentcore` by default. It advertises no unsupported DSH start capabilities: output schema, depth limit, tool filter, and persona are all false until the Integration API can enforce equivalent semantics.
 

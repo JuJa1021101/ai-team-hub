@@ -1,6 +1,6 @@
 # AI Team Hub：AgentCore 作为 DSH 插件的企业级实现方案
 
-> 文档状态：目标架构基线。DSH 侧 Integration Client、Gateway、SubagentProvider 与只读工具族已经实现；AgentCore 服务端 Facade、耐久 Outbox 和审批桥接尚未实现。准确进度见[实现状态](implementation.md)。本文不代表 DeepSeek Harness 或 AgentCore 上游项目的官方路线图。
+> 文档状态：目标架构基线。DSH 侧 Integration Client、Gateway、SubagentProvider、人工审批桥、受控写入策略与 Artifact 完整性校验已经实现；AgentCore 服务端 Facade、耐久 Outbox、显式本地写回和跨进程审批恢复尚未实现。准确进度见[实现状态](implementation.md)。本文不代表 DeepSeek Harness 或 AgentCore 上游项目的官方路线图。
 
 > 设计基线：`deepseek-harness@47f943859b`、`AgentCore@50c910ab`。本文设计的是生产级集成边界，不是把 AgentCore 源码直接复制进 dsh Monorepo。
 

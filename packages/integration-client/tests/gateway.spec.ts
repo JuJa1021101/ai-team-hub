@@ -193,9 +193,11 @@ describe('AgentCoreGateway', () => {
     await gateway.get('acr-1')
     await gateway.cancel('acr-1', 'stop')
     await gateway.artifacts('acr-1')
+    await gateway.interactions('acr-1')
     expect(remote.getRun).toHaveBeenCalledWith('acr-1', {})
     expect(remote.cancel).toHaveBeenCalledWith('acr-1', 'stop', {})
     expect(remote.artifacts).toHaveBeenCalledWith('acr-1', {})
+    expect(remote.listInteractions).toHaveBeenCalledWith('acr-1', {})
   })
 
   it('forwards optional cancellation signals on direct operations', async () => {
@@ -205,9 +207,11 @@ describe('AgentCoreGateway', () => {
     await gateway.get('acr-1', signal)
     await gateway.cancel('acr-1', undefined, signal)
     await gateway.artifacts('acr-1', signal)
+    await gateway.interactions('acr-1', signal)
     expect(remote.getRun).toHaveBeenCalledWith('acr-1', { signal })
     expect(remote.cancel).toHaveBeenCalledWith('acr-1', undefined, { signal })
     expect(remote.artifacts).toHaveBeenCalledWith('acr-1', { signal })
+    expect(remote.listInteractions).toHaveBeenCalledWith('acr-1', { signal })
   })
 
   it('cancels when the caller signal is already aborted', async () => {
